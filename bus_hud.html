@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SchoolBus SafeGuard HUD</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --green:  #00ff88;
+      --red:    #ff2244;
+      --yellow: #ffcc00;
+      --blue:   #00cfff;
+      --orange: #ff8800;
+      --bg:     #04080f;
+      --panel:  rgba(0,200,255,0.04);
+      --border: rgba(0,200,255,0.18);
+      --glow-g: 0 0 12px #00ff88, 0 0 30px #00ff8844;
+      --glow-r: 0 0 12px #ff2244, 0 0 30px #ff224444;
+      --glow-b: 0 0 12px #00cfff, 0 0 30px #00cfff44;
+      --glow-y: 0 0 12px #ffcc00, 0 0 30px #ffcc0044;
+    }
+
+    body {
+      background: var(--bg);
+      font-family: 'Rajdhani', sans-serif;
+      color: #c8e8ff;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── SCANLINE OVERLAY ── */
+    body::after {
+      content:'';
+      position:fixed; inset:0;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.07) 2px, rgba(0,0,0,0.07) 4px);
+      pointer-events:none; z-index:999;
+    }
+
+    /* ── TOP BAR ── */
+    header {
+      display:flex; align-items:center; justify-content:space-between;
+      padding: 8px 20px;
+      background: rgba(0,200,255,0.06);
+      border-bottom: 1px solid var(--border);
+    }
+    .logo { font-family:'Orbitron',sans-serif; font-size:1rem; font-weight:900; color:var(--blue); letter-spacing:3px; text-shadow: var(--glow-b); }
+    .logo span { color:var(--green); }
+    .top-info { display:flex; gap:28px; align-items:center; }
+    .top-info .item { font-size:0.78rem; color:#80b0cc; letter-spacing:1px; }
+    .top-info .val  { font-family:'Orbitron',sans-serif; font-size:0.95rem; color:var(--blue); }
+    #clock { font-family:'Orbitron',sans-serif; font-size:1.1rem; color:var(--green); text-shadow:var(--glow-g); letter-spacing:2px; }
+    .system-status { display:flex; gap:8px; align-items:center; font-size:0.75rem; color:var(--green); }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:var(--glow-g); animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    /* ── MAIN GRID ── */
+    main {
+      flex:1; display:grid;
+      grid-template-columns: 260px 1fr 260px;
+      grid-template-rows: auto 1fr auto;
+      gap:8px; padding:8px;
+      height: calc(100vh - 52px);
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      position: relative;
+      overflow: hidden;
+    }
+    .panel::before {
+      content:'';
+      position:absolute; top:0; left:0; right:0; height:1px;
+      background: linear-gradient(90deg, transparent, var(--blue), transparent);
+      opacity:0.6;
+    }
+    .panel-title {
+      font-family:'Orbitron',sans-serif;
+      font-size:0.62rem; letter-spacing:2px;
+      color:var(--blue); margin-bottom:10px;
+      text-transform:uppercase; opacity:0.8;
+    }
+
+    /* ── LEFT PANEL ── */
+    .left-panel { grid-column:1; grid-row:1/4; display:flex; flex-direction:column; gap:8px; }
+
+    /* Speed Gauge */
+    .gauge-wrap { display:flex; flex-direction:column; align-items:center; gap:4px; }
+    .gauge-svg { width:160px; height:90px; }
+    .gauge-val { font-family:'Orbitron',sans-serif; font-size:2.2rem; font-weight:700; color:var(--green); text-shadow:var(--glow-g); line-height:1; }
+    .gauge-unit { font-size:0.7rem; color:#5080a0; letter-spacing:2px; }
+
+    /* Door Status */
+    .door-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .door-card {
+      border-radius:5px; padding:10px 8px; text-align:center;
+      background: rgba(0,0,0,0.3); border:1px solid;
+      transition: all 0.3s;
+    }
+    .door-card.ok    { border-color:var(--green); }
+    .door-card.warn  { border-color:var(--red); animation: blink-border 0.6s infinite; }
+    @keyframes blink-border { 0%,100%{border-color:var(--red)} 50%{border-color:transparent} }
+    .door-icon { font-size:1.6rem; line-height:1; }
+    .door-label { font-size:0.65rem; letter-spacing:1px; margin-top:4px; color:#80b0cc; }
+    .door-state { font-family:'Orbitron',sans-serif; font-size:0.72rem; margin-top:3px; }
+    .door-card.ok  .door-state { color:var(--green); }
+    .door-card.warn .door-state { color:var(--red); text-shadow:var(--glow-r); }
+
+    /* Passenger Count */
+    .pax-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+    .pax-num { font-family:'Orbitron',sans-serif; font-size:2rem; color:var(--yellow); text-shadow:var(--glow-y); }
+    .pax-seats { font-size:0.7rem; color:#5080a0; }
+    .pax-bar-wrap { background:rgba(255,255,255,0.06); border-radius:20px; height:6px; overflow:hidden; }
+    .pax-bar { height:100%; background:linear-gradient(90deg,var(--blue),var(--green)); border-radius:20px; transition:width 1s; }
+
+    /* Route Info */
+    .route-item { display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.78rem; }
+    .route-item:last-child { border:none; }
+    .route-key { color:#5080a0; letter-spacing:1px; font-size:0.7rem; }
+    .route-val { color:#c8e8ff; font-family:'Orbitron',sans-serif; font-size:0.75rem; }
+
+    /* ── CENTER PANEL ── */
+    .center-top    { grid-column:2; grid-row:1; }
+    .center-middle { grid-column:2; grid-row:2; display:flex; flex-direction:column; gap:8px; }
+    .center-bottom { grid-column:2; grid-row:3; }
+
+    /* Camera feeds */
+    .cam-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; height:100%; }
+    .cam-feed {
+      border-radius:5px; border:1px solid var(--border);
+      background:#000d1a; position:relative; overflow:hidden;
+      display:flex; flex-direction:column;
+    }
+    .cam-label {
+      position:absolute; top:6px; left:6px;
+      font-family:'Orbitron',sans-serif; font-size:0.58rem;
+      color:var(--blue); letter-spacing:1px; z-index:2;
+      background:rgba(0,0,0,0.6); padding:2px 5px; border-radius:3px;
+    }
+    .cam-rec {
+      position:absolute; top:6px; right:6px;
+      display:flex; gap:4px; align-items:center; z-index:2;
+    }
+    .cam-rec-dot { width:6px; height:6px; border-radius:50%; background:var(--red); animation:pulse 1s infinite; }
+    .cam-rec-txt { font-size:0.55rem; color:var(--red); font-family:'Orbitron',sans-serif; }
+    .cam-scene { flex:1; display:flex; align-items:center; justify-content:center; position:relative; }
+
+    /* Animated bus/road scene */
+    .road-scene {
+      width:100%; height:100%;
+      background: linear-gradient(180deg, #0a1a0a 0%, #0d1f0d 100%);
+      position:relative; overflow:hidden;
+    }
+    .road { position:absolute; bottom:0; left:0; right:0; height:45%; background:#1a1a1a; }
+    .road-line {
+      position:absolute; bottom:20%; left:0; right:0; height:3px;
+      background: repeating-linear-gradient(90deg, #ffcc00 0px, #ffcc00 20px, transparent 20px, transparent 40px);
+      animation: road-anim 0.4s linear infinite;
+    }
+    @keyframes road-anim { from{background-position:0} to{background-position:40px} }
+    .tree { position:absolute; bottom:45%; font-size:1rem; animation:tree-scroll 3s linear infinite; }
+    .building { position:absolute; bottom:45%; animation:build-scroll 5s linear infinite; }
+    @keyframes tree-scroll  { from{right:-30px} to{right:110%} }
+    @keyframes build-scroll { from{right:-60px} to{right:110%} }
+
+    .door-scene { width:100%; height:100%; background:#040c14; position:relative; overflow:hidden; }
+    .bus-door-vis {
+      position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    }
+    .door-half {
+      width:35%; height:75%; background:linear-gradient(180deg,#0a1f30,#0a1520);
+      border:1px solid #1a4060; position:relative;
+      transition: transform 0.5s;
+    }
+    .door-half.left  { border-radius:6px 0 0 6px; }
+    .door-half.right { border-radius:0 6px 6px 0; }
+    .door-half.open-l { transform: translateX(-40%); }
+    .door-half.open-r { transform: translateX(40%); }
+    .door-gap { width:10%; height:75%; background:#000; display:flex; align-items:center; justify-content:center; }
+    .door-sensor-line {
+      width:2px; height:90%; background:var(--green);
+      box-shadow:var(--glow-g); opacity:0.7;
+      animation: sensor-scan 1.5s ease-in-out infinite alternate;
+    }
+    @keyframes sensor-scan { from{opacity:1} to{opacity:0.2} }
+
+    .mirror-scene { width:100%; height:100%; background:#040c14; position:relative; display:flex; align-items:center; justify-content:center; }
+    .mirror-oval {
+      width:80%; height:80%; border-radius:50%;
+      background: radial-gradient(ellipse at 30% 30%, #0a2030, #040c14);
+      border:2px solid #1a4060;
+      display:flex; align-items:center; justify-content:center;
+      position:relative; overflow:hidden;
+    }
+    .mirror-road { position:absolute; bottom:0; left:10%; right:10%; height:40%; background:#151515; border-radius:50% 50% 0 0; }
+    .mirror-kid {
+      position:absolute;
+      font-size:1.4rem; bottom:40%; left:50%; transform:translateX(-50%);
+      animation: kid-bounce 1s ease-in-out infinite alternate;
+      filter: drop-shadow(0 0 6px var(--red));
+    }
+    @keyframes kid-bounce { from{bottom:40%} to{bottom:43%} }
+
+    .cam-status-bar {
+      padding:4px 8px; font-size:0.6rem; letter-spacing:1px;
+      display:flex; justify-content:space-between;
+      background:rgba(0,0,0,0.4); color:#80b0cc;
+    }
+
+    /* Alert strip */
+    .alert-strip {
+      display:flex; gap:8px; align-items:center;
+      padding:8px 12px;
+      background:rgba(255,34,68,0.12); border:1px solid var(--red);
+      border-radius:5px; animation: alert-glow 1s infinite;
+    }
+    @keyframes alert-glow { 0%,100%{box-shadow:0 0 10px rgba(255,34,68,0.2)} 50%{box-shadow:0 0 30px rgba(255,34,68,0.5)} }
+    .alert-icon { font-size:1.4rem; }
+    .alert-text { flex:1; }
+    .alert-title { font-family:'Orbitron',sans-serif; font-size:0.72rem; color:var(--red); letter-spacing:2px; }
+    .alert-desc  { font-size:0.75rem; color:#ffa0a0; margin-top:2px; }
+    .alert-time  { font-family:'Orbitron',sans-serif; font-size:0.65rem; color:var(--red); opacity:0.7; }
+    .alert-ack-btn {
+      padding:6px 14px; border-radius:4px; border:1px solid var(--red);
+      background:rgba(255,34,68,0.15); color:var(--red);
+      font-family:'Orbitron',sans-serif; font-size:0.65rem; letter-spacing:1px;
+      cursor:pointer; transition:all 0.2s;
+    }
+    .alert-ack-btn:hover { background:var(--red); color:#000; }
+
+    /* Bottom status bar */
+    .status-bar { display:flex; gap:8px; padding:6px 12px; justify-content:space-between; }
+    .status-chip {
+      display:flex; gap:6px; align-items:center; padding:5px 12px;
+      border-radius:4px; border:1px solid var(--border);
+      background:rgba(0,200,255,0.05); font-size:0.72rem;
+    }
+    .chip-dot { width:7px; height:7px; border-radius:50%; }
+    .chip-dot.g { background:var(--green); box-shadow:var(--glow-g); }
+    .chip-dot.r { background:var(--red);   box-shadow:var(--glow-r); animation:pulse 0.6s infinite; }
+    .chip-dot.y { background:var(--yellow);box-shadow:var(--glow-y); }
+
+    /* Emergency stop */
+    .e-stop {
+      position:relative; width:100%; padding:14px;
+      border-radius:5px; border:2px solid var(--red);
+      background:rgba(255,34,68,0.1);
+      font-family:'Orbitron',sans-serif;
+      font-size:1rem; font-weight:700; letter-spacing:3px;
+      color:var(--red); cursor:pointer;
+      text-transform:uppercase; text-align:center;
+      transition:all 0.2s; overflow:hidden;
+    }
+    .e-stop::before {
+      content:'';
+      position:absolute; inset:0;
+      background: repeating-linear-gradient(-45deg, transparent, transparent 8px, rgba(255,34,68,0.06) 8px, rgba(255,34,68,0.06) 16px);
+    }
+    .e-stop:hover { background:rgba(255,34,68,0.3); box-shadow:0 0 30px rgba(255,34,68,0.5); transform:scale(1.02); }
+    .e-stop:active { transform:scale(0.98); background:var(--red); color:#000; }
+
+    /* ── RIGHT PANEL ── */
+    .right-panel { grid-column:3; grid-row:1/4; display:flex; flex-direction:column; gap:8px; }
+
+    /* Sensor grid */
+    .sensor-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+    .sensor-card {
+      border-radius:5px; padding:8px 6px; text-align:center;
+      background:rgba(0,0,0,0.3); border:1px solid var(--border);
+    }
+    .sensor-icon { font-size:1.2rem; }
+    .sensor-name { font-size:0.6rem; color:#5080a0; letter-spacing:1px; margin-top:2px; }
+    .sensor-val  { font-family:'Orbitron',sans-serif; font-size:0.8rem; margin-top:3px; }
+    .sensor-val.g { color:var(--green); }
+    .sensor-val.r { color:var(--red); }
+    .sensor-val.y { color:var(--yellow); }
+    .sensor-val.b { color:var(--blue); }
+
+    /* Event log */
+    .log-list { display:flex; flex-direction:column; gap:4px; max-height:180px; overflow-y:auto; }
+    .log-list::-webkit-scrollbar { width:3px; }
+    .log-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+    .log-entry {
+      padding:5px 8px; border-radius:4px;
+      background:rgba(0,0,0,0.3); border-left:2px solid;
+      font-size:0.7rem;
+    }
+    .log-entry.ok   { border-color:var(--green); }
+    .log-entry.warn { border-color:var(--red);    color:#ffa0a0; }
+    .log-entry.info { border-color:var(--blue);   }
+    .log-time { font-family:'Orbitron',sans-serif; font-size:0.58rem; color:#5080a0; margin-bottom:2px; }
+
+    /* Map placeholder */
+    .map-wrap {
+      flex:1; border-radius:5px; position:relative; overflow:hidden;
+      background:#040c14; border:1px solid var(--border); min-height:120px;
+    }
+    .map-grid {
+      position:absolute; inset:0;
+      background-image:
+        linear-gradient(rgba(0,200,255,0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,200,255,0.06) 1px, transparent 1px);
+      background-size:20px 20px;
+    }
+    .map-route {
+      position:absolute; top:20%; left:10%; right:15%; height:3px;
+      background:var(--blue); border-radius:2px;
+      box-shadow:var(--glow-b); opacity:0.7;
+    }
+    .map-dot {
+      position:absolute; width:12px; height:12px;
+      border-radius:50%; background:var(--green); border:2px solid var(--bg);
+      box-shadow:var(--glow-g); top:calc(20% - 4px);
+      animation: map-move 8s linear infinite;
+    }
+    @keyframes map-move { from{left:10%} to{left:80%} }
+    .map-stop { position:absolute; width:8px; height:8px; border-radius:50%; border:1px solid var(--yellow); top:calc(20% - 2px); }
+    .map-label { position:absolute; font-size:0.58rem; font-family:'Orbitron',sans-serif; color:var(--yellow); top:calc(20% + 10px); letter-spacing:1px; }
+    .map-bus-icon { position:absolute; top:5px; left:5px; font-size:0.65rem; color:var(--blue); letter-spacing:1px; font-family:'Orbitron',sans-serif; }
+
+    /* Checklist */
+    .check-list { display:flex; flex-direction:column; gap:5px; }
+    .check-item { display:flex; gap:8px; align-items:center; font-size:0.75rem; padding:4px 0; }
+    .check-icon { font-size:0.9rem; }
+
+    /* ── ANIMATIONS ── */
+    @keyframes fadein { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+    .panel { animation: fadein 0.5s ease both; }
+
+    /* Responsive scale */
+    @media(max-height:700px) {
+      .gauge-val { font-size:1.6rem; }
+      main { gap:5px; padding:5px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ───── TOP BAR ───── -->
+<header>
+  <div class="logo">SAFE<span>GUARD</span> HUD <span style="font-size:0.55rem;color:#5080a0;letter-spacing:1px;">v2.4.1</span></div>
+  <div class="top-info">
+    <div><div class="item">ROUTE</div><div class="val">RT-14B</div></div>
+    <div><div class="item">DRIVER</div><div class="val">J. CARTER</div></div>
+    <div><div class="item">BUS ID</div><div class="val">MSAD-06</div></div>
+    <div><div class="item">SCHOOL</div><div class="val">STANDISH ELEM.</div></div>
+  </div>
+  <div id="clock">--:--:--</div>
+  <div class="system-status"><div class="dot"></div>ALL SYSTEMS ONLINE</div>
+</header>
+
+<!-- ───── MAIN LAYOUT ───── -->
+<main>
+
+  <!-- ════ LEFT PANEL ════ -->
+  <div class="left-panel">
+
+    <!-- Speed -->
+    <div class="panel">
+      <div class="panel-title">⚡ VEHICLE SPEED</div>
+      <div class="gauge-wrap">
+        <svg class="gauge-svg" viewBox="0 0 160 90">
+          <defs>
+            <linearGradient id="gSpd" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%"   stop-color="#00ff88"/>
+              <stop offset="60%"  stop-color="#ffcc00"/>
+              <stop offset="100%" stop-color="#ff2244"/>
+            </linearGradient>
+          </defs>
+          <!-- Track -->
+          <path d="M10,85 A70,70 0 0,1 150,85" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="8" stroke-linecap="round"/>
+          <!-- Value arc -->
+          <path id="spdArc" d="M10,85 A70,70 0 0,1 150,85" fill="none" stroke="url(#gSpd)" stroke-width="8" stroke-linecap="round"
+                stroke-dasharray="220" stroke-dashoffset="110"/>
+          <!-- Tick marks -->
+          <g stroke="rgba(0,200,255,0.3)" stroke-width="1">
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(-90,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(-67.5,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(-45,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(-22.5,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(0,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(22.5,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(45,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(67.5,80,85)"/>
+            <line x1="10" y1="85" x2="16" y2="85" transform="rotate(90,80,85)"/>
+          </g>
+          <text x="10" y="82" font-family="Orbitron" font-size="7" fill="#5080a0">0</text>
+          <text x="72" y="22" font-family="Orbitron" font-size="7" fill="#5080a0">40</text>
+          <text x="142" y="82" font-family="Orbitron" font-size="7" fill="#5080a0">80</text>
+        </svg>
+        <div class="gauge-val" id="spdNum">0</div>
+        <div class="gauge-unit">KM / H</div>
+      </div>
+    </div>
+
+    <!-- Door Status -->
+    <div class="panel">
+      <div class="panel-title">🚪 DOOR STATUS</div>
+      <div class="door-grid">
+        <div class="door-card ok" id="doorFront">
+          <div class="door-icon">🚪</div>
+          <div class="door-label">FRONT DOOR</div>
+          <div class="door-state" id="doorFrontState">CLOSED</div>
+        </div>
+        <div class="door-card ok" id="doorRear">
+          <div class="door-icon">🚪</div>
+          <div class="door-label">REAR DOOR</div>
+          <div class="door-state" id="doorRearState">CLOSED</div>
+        </div>
+        <div class="door-card ok" id="doorSensor">
+          <div class="door-icon">📡</div>
+          <div class="door-label">SENSOR</div>
+          <div class="door-state" id="doorSensorState">CLEAR</div>
+        </div>
+        <div class="door-card ok" id="doorProx">
+          <div class="door-icon">👁️</div>
+          <div class="door-label">PROXIMITY</div>
+          <div class="door-state" id="doorProxState">SAFE</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Passengers -->
+    <div class="panel">
+      <div class="panel-title">👦 PASSENGERS</div>
+      <div class="pax-row">
+        <div>
+          <div class="pax-num" id="paxNum">23</div>
+          <div class="pax-seats">/ 48 seats</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:0.7rem;color:#5080a0;">BOARDED</div>
+          <div style="font-family:'Orbitron',sans-serif;font-size:0.9rem;color:var(--blue)" id="boardedNum">23</div>
+          <div style="font-size:0.7rem;color:#5080a0;margin-top:4px;">EXITED</div>
+          <div style="font-family:'Orbitron',sans-serif;font-size:0.9rem;color:var(--orange)" id="exitedNum">0</div>
+        </div>
+      </div>
+      <div class="pax-bar-wrap"><div class="pax-bar" id="paxBar" style="width:48%"></div></div>
+    </div>
+
+    <!-- Route -->
+    <div class="panel" style="flex:1">
+      <div class="panel-title">🗺️ ROUTE INFO</div>
+      <div class="route-item"><span class="route-key">NEXT STOP</span><span class="route-val" id="nextStop">PINE ST.</span></div>
+      <div class="route-item"><span class="route-key">ETA</span><span class="route-val" id="eta">3 MIN</span></div>
+      <div class="route-item"><span class="route-key">STOPS LEFT</span><span class="route-val">6</span></div>
+      <div class="route-item"><span class="route-key">DISTANCE</span><span class="route-val">4.2 KM</span></div>
+      <div class="route-item"><span class="route-key">FUEL</span><span class="route-val" id="fuelVal">74%</span></div>
+      <div class="route-item"><span class="route-key">ENGINE</span><span class="route-val" style="color:var(--green)">NORMAL</span></div>
+    </div>
+
+  </div>
+
+  <!-- ════ CENTER TOP — ALERTS ════ -->
+  <div class="panel center-top" id="alertPanel">
+    <div class="alert-strip" id="alertStrip">
+      <div class="alert-icon">⚠️</div>
+      <div class="alert-text">
+        <div class="alert-title" id="alertTitle">SYSTEM STANDBY — ALL CLEAR</div>
+        <div class="alert-desc"  id="alertDesc">All door sensors nominal. Vehicle motion sensors active. Child detection armed.</div>
+      </div>
+      <div class="alert-time" id="alertTime">00:00</div>
+      <button class="alert-ack-btn" onclick="ackAlert()">ACK</button>
+    </div>
+  </div>
+
+  <!-- ════ CENTER MIDDLE — CAMERAS ════ -->
+  <div class="center-middle">
+    <div class="cam-grid" style="flex:1">
+
+      <!-- CAM 1: Front Road -->
+      <div class="cam-feed">
+        <div class="cam-label">CAM-1 · FRONT</div>
+        <div class="cam-rec"><div class="cam-rec-dot"></div><div class="cam-rec-txt">REC</div></div>
+        <div class="cam-scene">
+          <div class="road-scene">
+            <div style="position:absolute;top:0;left:0;right:0;bottom:45%;background:linear-gradient(180deg,#071510,#0d1f0d)"></div>
+            <div class="road"></div>
+            <div class="road-line"></div>
+            <div class="tree" style="animation-delay:0s;animation-duration:2.5s">🌲</div>
+            <div class="tree" style="animation-delay:1.2s;animation-duration:2.5s">🌳</div>
+            <div class="tree" style="animation-delay:0.6s;animation-duration:3s;font-size:0.8rem">🌲</div>
+          </div>
+        </div>
+        <div class="cam-status-bar"><span>1920×1080</span><span>30fps</span><span style="color:var(--green)">AI ON</span></div>
+      </div>
+
+      <!-- CAM 2: Door Sensor -->
+      <div class="cam-feed" id="doorCamFeed">
+        <div class="cam-label">CAM-2 · DOOR SENSOR</div>
+        <div class="cam-rec"><div class="cam-rec-dot"></div><div class="cam-rec-txt">REC</div></div>
+        <div class="cam-scene">
+          <div class="door-scene">
+            <div class="bus-door-vis">
+              <div class="door-half left" id="doorHalfL"></div>
+              <div class="door-gap"><div class="door-sensor-line" id="sensorLine"></div></div>
+              <div class="door-half right" id="doorHalfR"></div>
+            </div>
+            <div id="obstacleAlert" style="display:none;position:absolute;inset:0;background:rgba(255,34,68,0.15);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;">
+              <div style="font-family:'Orbitron',sans-serif;font-size:0.7rem;color:var(--red);text-shadow:var(--glow-r);letter-spacing:2px;animation:pulse 0.5s infinite">OBSTRUCTION DETECTED</div>
+              <div style="font-size:1.5rem">🚨</div>
+            </div>
+          </div>
+        </div>
+        <div class="cam-status-bar"><span>IR+DEPTH</span><span>24fps</span><span id="doorCamStatus" style="color:var(--green)">CLEAR</span></div>
+      </div>
+
+      <!-- CAM 3: Rear Mirror -->
+      <div class="cam-feed">
+        <div class="cam-label">CAM-3 · REAR</div>
+        <div class="cam-rec"><div class="cam-rec-dot"></div><div class="cam-rec-txt">REC</div></div>
+        <div class="cam-scene">
+          <div class="mirror-scene">
+            <div class="mirror-oval">
+              <div class="mirror-road"></div>
+              <div class="mirror-kid" id="rearKid">👶</div>
+            </div>
+          </div>
+        </div>
+        <div class="cam-status-bar"><span>WIDE 170°</span><span>30fps</span><span style="color:var(--yellow)">CHILD NEAR</span></div>
+      </div>
+
+    </div>
+
+    <!-- Emergency Stop -->
+    <button class="e-stop" onclick="triggerEmergency()">
+      🛑 EMERGENCY STOP — PRESS TO HALT BUS
+    </button>
+  </div>
+
+  <!-- ════ CENTER BOTTOM ════ -->
+  <div class="panel center-bottom status-bar">
+    <div class="status-chip"><div class="chip-dot g"></div>GPS LOCKED</div>
+    <div class="status-chip"><div class="chip-dot g"></div>COMMS ONLINE</div>
+    <div class="status-chip" id="doorStatusChip"><div class="chip-dot g"></div>DOORS SECURE</div>
+    <div class="status-chip" id="childChip"><div class="chip-dot y"></div>CHILD NEAR REAR</div>
+    <div class="status-chip"><div class="chip-dot g"></div>SEATBELT AI ACTIVE</div>
+    <div class="status-chip"><div class="chip-dot g"></div>SCHOOL NOTIFIED</div>
+  </div>
+
+  <!-- ════ RIGHT PANEL ════ -->
+  <div class="right-panel">
+
+    <!-- Sensors -->
+    <div class="panel">
+      <div class="panel-title">📡 LIVE SENSORS</div>
+      <div class="sensor-grid">
+        <div class="sensor-card"><div class="sensor-icon">🌡️</div><div class="sensor-name">ENGINE TEMP</div><div class="sensor-val b" id="engTemp">82°C</div></div>
+        <div class="sensor-card"><div class="sensor-icon">🔋</div><div class="sensor-name">BATTERY</div><div class="sensor-val g">98%</div></div>
+        <div class="sensor-card"><div class="sensor-icon">💨</div><div class="sensor-name">AIR BRAKES</div><div class="sensor-val g">NOMINAL</div></div>
+        <div class="sensor-card"><div class="sensor-icon">📶</div><div class="sensor-name">SIGNAL</div><div class="sensor-val g">4G LTE</div></div>
+        <div class="sensor-card"><div class="sensor-icon">🌧️</div><div class="sensor-name">WEATHER</div><div class="sensor-val y">CLOUDY</div></div>
+        <div class="sensor-card"><div class="sensor-icon">⚙️</div><div class="sensor-name">RPM</div><div class="sensor-val b" id="rpmVal">1240</div></div>
+      </div>
+    </div>
+
+    <!-- Map -->
+    <div class="panel" style="flex:1;">
+      <div class="panel-title">📍 ROUTE MAP</div>
+      <div class="map-wrap">
+        <div class="map-grid"></div>
+        <div class="map-bus-icon">🚌 LIVE TRACKING</div>
+        <div class="map-route"></div>
+        <div class="map-dot"></div>
+        <div class="map-stop" style="left:35%;"></div>
+        <div class="map-label" style="left:32%;">PINE ST</div>
+        <div class="map-stop" style="left:60%;"></div>
+        <div class="map-label" style="left:57%;">OAK AVE</div>
+        <!-- Draw streets -->
+        <div style="position:absolute;left:20%;top:0;bottom:0;width:1px;background:rgba(0,200,255,0.08)"></div>
+        <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(0,200,255,0.08)"></div>
+        <div style="position:absolute;left:75%;top:0;bottom:0;width:1px;background:rgba(0,200,255,0.08)"></div>
+        <div style="position:absolute;top:40%;left:0;right:0;height:1px;background:rgba(0,200,255,0.08)"></div>
+        <div style="position:absolute;top:65%;left:0;right:0;height:1px;background:rgba(0,200,255,0.08)"></div>
+        <div style="position:absolute;bottom:5px;right:8px;font-family:'Orbitron',sans-serif;font-size:0.55rem;color:#5080a0;">STANDISH, ME</div>
+      </div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="panel">
+      <div class="panel-title">📋 EVENT LOG</div>
+      <div class="log-list" id="logList">
+        <div class="log-entry info"><div class="log-time">14:50:02</div>Route RT-14B started. 23 passengers boarded.</div>
+        <div class="log-entry ok"><div class="log-time">14:50:45</div>Front door closed — sensor CLEAR.</div>
+        <div class="log-entry ok"><div class="log-time">14:51:10</div>Child detection AI armed and running.</div>
+        <div class="log-entry info"><div class="log-time">14:51:33</div>Stop 1 of 7 — Pine St. approaching.</div>
+      </div>
+    </div>
+
+    <!-- Pre-Drive Checklist -->
+    <div class="panel">
+      <div class="panel-title">✅ SAFETY CHECKLIST</div>
+      <div class="check-list">
+        <div class="check-item"><div class="check-icon">✅</div><span>All cameras active</span></div>
+        <div class="check-item"><div class="check-icon">✅</div><span>Door sensors calibrated</span></div>
+        <div class="check-item"><div class="check-icon">✅</div><span>Child detection armed</span></div>
+        <div class="check-item"><div class="check-icon">✅</div><span>Emergency stop tested</span></div>
+        <div class="check-item"><div class="check-icon">⚠️</div><span style="color:var(--yellow)">Rear cam — child nearby</span></div>
+      </div>
+    </div>
+
+  </div>
+
+</main>
+
+<script>
+  /* ── CLOCK ── */
+  function updateClock() {
+    const now = new Date();
+    document.getElementById('clock').textContent =
+      now.toLocaleTimeString('en-US', {hour12:false});
+  }
+  setInterval(updateClock, 1000); updateClock();
+
+  /* ── SPEED SIMULATION ── */
+  let targetSpeed = 28, currentSpeed = 0;
+  const spdArc = document.getElementById('spdArc');
+  const spdNum = document.getElementById('spdNum');
+  function updateSpeed() {
+    currentSpeed += (targetSpeed - currentSpeed) * 0.05;
+    spdNum.textContent = Math.round(currentSpeed);
+    const pct = currentSpeed / 80;
+    const len = 220;
+    spdArc.style.strokeDashoffset = len - pct * len;
+    // change target occasionally
+  }
+  setInterval(updateSpeed, 50);
+  setInterval(() => {
+    targetSpeed = Math.max(0, Math.min(60, targetSpeed + (Math.random()-0.5) * 6));
+  }, 3000);
+
+  /* ── RPM & TEMP ── */
+  setInterval(() => {
+    document.getElementById('rpmVal').textContent = (1100 + Math.floor(Math.random()*400)).toLocaleString();
+    document.getElementById('engTemp').textContent = (78 + Math.floor(Math.random()*10)) + '°C';
+  }, 2000);
+
+  /* ── SCENARIO SIMULATION ── */
+  let scenarioActive = false;
+  let scenarioTimer = null;
+
+  function triggerScenario() {
+    if (scenarioActive) return;
+    scenarioActive = true;
+
+    // Door warning
+    const frontCard = document.getElementById('doorFront');
+    const sensorCard = document.getElementById('doorSensor');
+    const proxCard   = document.getElementById('doorProx');
+    frontCard.className   = 'door-card warn';
+    sensorCard.className  = 'door-card warn';
+    proxCard.className    = 'door-card warn';
+    document.getElementById('doorFrontState').textContent  = 'OPEN';
+    document.getElementById('doorSensorState').textContent = 'BLOCKED!';
+    document.getElementById('doorProxState').textContent   = 'CHILD!';
+
+    // Camera overlay
+    document.getElementById('obstacleAlert').style.display = 'flex';
+    document.getElementById('doorCamStatus').textContent = '⚠ BLOCKED';
+    document.getElementById('doorCamStatus').style.color = 'var(--red)';
+
+    // Alert strip
+    const strip = document.getElementById('alertStrip');
+    strip.style.background = 'rgba(255,34,68,0.25)';
+    document.getElementById('alertTitle').textContent = '🚨 CRITICAL: CHILD DETECTED IN DOOR ZONE — STOP IMMEDIATELY';
+    document.getElementById('alertDesc').textContent  = 'Proximity sensor triggered. IR depth camera confirms obstruction. DO NOT MOVE VEHICLE.';
+    document.getElementById('alertTime').textContent  = new Date().toLocaleTimeString('en-US',{hour12:false});
+
+    // Status chips
+    document.getElementById('doorStatusChip').innerHTML = '<div class="chip-dot r"></div>DOOR OBSTRUCTION';
+    document.getElementById('childChip').innerHTML      = '<div class="chip-dot r"></div>CHILD IN DOOR!';
+
+    // Log entry
+    addLog('warn', '⚠ DOOR SENSOR: Child/obstruction detected at front door!');
+
+    // Target speed to 0
+    targetSpeed = 0;
+
+    // Auto-clear after 6s
+    scenarioTimer = setTimeout(clearScenario, 6000);
+  }
+
+  function clearScenario() {
+    scenarioActive = false;
+    const frontCard = document.getElementById('doorFront');
+    const sensorCard = document.getElementById('doorSensor');
+    const proxCard   = document.getElementById('doorProx');
+    frontCard.className   = 'door-card ok';
+    sensorCard.className  = 'door-card ok';
+    proxCard.className    = 'door-card ok';
+    document.getElementById('doorFrontState').textContent  = 'CLOSED';
+    document.getElementById('doorSensorState').textContent = 'CLEAR';
+    document.getElementById('doorProxState').textContent   = 'SAFE';
+    document.getElementById('obstacleAlert').style.display = 'none';
+    document.getElementById('doorCamStatus').textContent = 'CLEAR';
+    document.getElementById('doorCamStatus').style.color = 'var(--green)';
+    const strip = document.getElementById('alertStrip');
+    strip.style.background = 'rgba(255,34,68,0.12)';
+    document.getElementById('alertTitle').textContent = 'SYSTEM STANDBY — ALL CLEAR';
+    document.getElementById('alertDesc').textContent  = 'All door sensors nominal. Vehicle motion sensors active. Child detection armed.';
+    document.getElementById('doorStatusChip').innerHTML = '<div class="chip-dot g"></div>DOORS SECURE';
+    document.getElementById('childChip').innerHTML      = '<div class="chip-dot y"></div>CHILD NEAR REAR';
+    addLog('ok', 'Door zone cleared. Sensors reset. Safe to proceed.');
+    targetSpeed = 25;
+  }
+
+  function ackAlert() {
+    addLog('info', 'Driver acknowledged alert.');
+    if (scenarioActive) clearTimeout(scenarioTimer), clearScenario();
+  }
+
+  function triggerEmergency() {
+    targetSpeed = 0;
+    addLog('warn', '🛑 EMERGENCY STOP triggered by driver!');
+    document.getElementById('alertTitle').textContent = '🛑 EMERGENCY STOP ACTIVATED';
+    document.getElementById('alertDesc').textContent  = 'Vehicle halting. Dispatch notified. School alerted.';
+    document.getElementById('alertTime').textContent  = new Date().toLocaleTimeString('en-US',{hour12:false});
+  }
+
+  // Trigger scenario every ~15s
+  setInterval(() => { if(!scenarioActive) triggerScenario(); }, 15000);
+  // First demo at 5s
+  setTimeout(triggerScenario, 5000);
+
+  /* ── LOG ── */
+  function addLog(type, msg) {
+    const list = document.getElementById('logList');
+    const entry = document.createElement('div');
+    entry.className = 'log-entry ' + type;
+    entry.innerHTML = `<div class="log-time">${new Date().toLocaleTimeString('en-US',{hour12:false})}</div>${msg}`;
+    list.prepend(entry);
+    while(list.children.length > 10) list.removeChild(list.lastChild);
+  }
+  setInterval(() => {
+    const msgs = [
+      ['info','GPS position updated.'],
+      ['ok','Seatbelt check — all passengers belted.'],
+      ['info','Speed: ' + Math.round(currentSpeed) + ' km/h — within limit.'],
+      ['ok','Next stop ETA recalculated.'],
+    ];
+    const m = msgs[Math.floor(Math.random()*msgs.length)];
+    addLog(m[0], m[1]);
+  }, 8000);
+
+  /* ── PASSENGER TICKER ── */
+  let pax = 23;
+  setInterval(() => {
+    pax = Math.max(0, Math.min(48, pax + (Math.random()>0.7 ? -Math.floor(Math.random()*3) : 0)));
+    document.getElementById('paxNum').textContent = pax;
+    document.getElementById('boardedNum').textContent = pax;
+    document.getElementById('paxBar').style.width = (pax/48*100).toFixed(0) + '%';
+  }, 10000);
+</script>
+</body>
+</html>
